@@ -38,10 +38,31 @@ describe("getCacheTtl", () => {
 		assert.equal(getCacheTtl("cline", "anthropic/claude-opus-5.5")?.seconds, 300)
 	})
 
-	it("hides non-Claude models on multi-vendor providers", () => {
-		assert.equal(getCacheTtl("bedrock", "openai.gpt-5.6-luna"), undefined)
+	it("hides models without a known TTL on multi-vendor providers", () => {
+		assert.equal(getCacheTtl("bedrock", "amazon.nova-pro-v1:0"), undefined)
 		assert.equal(getCacheTtl("vertex", "gemini-3-pro"), undefined)
 		assert.equal(getCacheTtl("openrouter", "google/gemini-3-pro"), undefined)
+	})
+
+	it("estimates implicit cache TTL for Bedrock GPT-5.x without enabling explicit caching or keep-warm", () => {
+		for (const id of [
+			"openai.gpt-5.6-luna",
+			"openai.gpt-5.6-terra",
+			"us-gov.openai.gpt-5.6-terra:1m",
+			"global.openai.gpt-5.6-luna",
+		]) {
+			assert.deepEqual(getCacheTtl("bedrock", id), { seconds: 1800, approx: true })
+			assert.equal(supportsPromptCache1h("bedrock", id), false)
+			assert.equal(supportsCacheKeepWarm("bedrock", id), false)
+		}
+		assert.deepEqual(getCacheTtl("bedrock", "openai.gpt-5.4"), { seconds: 300, approx: true })
+		assert.equal(getCacheTtl("bedrock", "openai.gpt-oss-120b-1:0"), undefined)
+		const arn = "arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:application-inference-profile/test"
+		const id = getCacheCapabilityModelId("bedrock", arn, {
+			awsBedrockCustomSelected: true,
+			awsBedrockCustomModelBaseId: "openai.gpt-5.6-terra:1m",
+		})
+		assert.deepEqual(getCacheTtl("bedrock", id, true), { seconds: 1800, approx: true })
 	})
 
 	it("covers every model on Cline's inference provider", () => {

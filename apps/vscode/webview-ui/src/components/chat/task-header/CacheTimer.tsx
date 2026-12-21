@@ -105,7 +105,7 @@ const CacheTimer: React.FC<CacheTimerProps> = ({
 	} else if (state.kind === "cold") {
 		label = state.rebuildCost !== undefined ? `cold ~$${formatCost(state.rebuildCost)}` : "cold"
 	} else {
-		label = formatCacheCountdown(state.remainingSeconds ?? 0)
+		label = `${ttl.approx ? "≈" : ""}${formatCacheCountdown(state.remainingSeconds ?? 0)}`
 	}
 	const keepAliveLabel = state.keepAlive ? `♨ ${state.keepAlive.pings}/${state.keepAlive.cap}` : undefined
 
@@ -129,6 +129,7 @@ const CacheTimer: React.FC<CacheTimerProps> = ({
 							Kept warm while idle: {state.keepAlive.pings} of {state.keepAlive.cap} pings
 						</span>
 					)}
+					{ttl.approx && <span className="opacity-80">Estimated retention; actual cache expiry is not reported.</span>}
 					<span className="opacity-80">Timer counts from request start (conservative).</span>
 				</div>
 			</TooltipContent>

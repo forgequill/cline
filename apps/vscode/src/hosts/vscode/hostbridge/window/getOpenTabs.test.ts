@@ -9,7 +9,7 @@ import { getOpenTabs } from "@/hosts/vscode/hostbridge/window/getOpenTabs"
 import { GetOpenTabsRequest } from "@/shared/proto/host/window"
 
 describe("Hostbridge - Window - getOpenTabs", () => {
-	async function createAndOpenTestDocument(name: string, column: vscode.ViewColumn): Promise<void> {
+	async function createAndOpenTestDocument(name: string, column: vscode.ViewColumn): Promise<string> {
 		const content = `// Test file ${name}\nconsole.log('Hello from file ${name}');`
 
 		// Create an untitled document with a custom name
@@ -17,15 +17,15 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 
 		const doc = await vscode.workspace.openTextDocument(uri)
 
-		// Set the content
-		const edit = new vscode.WorkspaceEdit()
-		edit.insert(uri, new vscode.Position(0, 0), content)
-		await vscode.workspace.applyEdit(edit)
-
-		await vscode.window.showTextDocument(doc, {
+		// Show the document in its intended group before editing. Applying a
+		// WorkspaceEdit to an untitled URI can implicitly open it in the active
+		// group, leaving an extra tab when showTextDocument targets another group.
+		const editor = await vscode.window.showTextDocument(doc, {
 			viewColumn: column,
 			preview: false,
 		})
+		assert.ok(await editor.edit((edit) => edit.insert(new vscode.Position(0, 0), content)))
+		return uri.fsPath
 	}
 
 	async function waitForAllTabsClosed(): Promise<void> {
@@ -68,8 +68,9 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 
 	it("should return paths of open text document tabs", async () => {
 		// Open the documents in editors (this creates the tabs)
-		await createAndOpenTestDocument("open-tabs-1", vscode.ViewColumn.One)
-		await createAndOpenTestDocument("open-tabs-2", vscode.ViewColumn.Two)
+		const firstPath = await createAndOpenTestDocument("open-tabs-1", vscode.ViewColumn.One)
+		const secondPath = await createAndOpenTestDocument("open-tabs-2", vscode.ViewColumn.Two)
+		const expectedPaths = [firstPath, secondPath].sort()
 
 		// Wait for tabs to be fully created
 		await pWaitFor(
@@ -79,7 +80,7 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 				console.log(
 					`[DEBUG] Waiting for 2 tabs, currently found ${response.paths.length}: ${JSON.stringify(response.paths)}`,
 				)
-				return response.paths.length === 2
+				return response.paths.length === expectedPaths.length && expectedPaths.every((file) => response.paths.includes(file))
 			},
 			{
 				timeout: 8000,
@@ -90,12 +91,9 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 		const request = GetOpenTabsRequest.create({})
 		const response = await getOpenTabs(request)
 
-		// Should have 2 tabs open
-		assert.strictEqual(
-			response.paths.length,
-			2,
-			`Expected 2 tabs, got ${response.paths.length}. Found tabs: ${JSON.stringify(response.paths)}`,
-		)
+		// Check the exact paths, not just the count, so duplicate or missing
+		// documents cannot accidentally satisfy the integration test.
+		assert.deepStrictEqual([...response.paths].sort(), expectedPaths)
 	})
 
 	it("should return all open tabs even when multiple files are opened in the same ViewColumn", async () => {

@@ -117,6 +117,23 @@ describe("CacheTimer", () => {
 		expect(screen.getByTestId("cache-timer").textContent).toContain("5:00")
 	})
 
+	it.each(["openai.gpt-5.6-luna", "openai.gpt-5.6-terra:1m"])("shows an approximate Bedrock GPT countdown for %s after a cache hit", (modelId) => {
+		const messages = [req(START, { cacheReads: 500, cacheWrites: 0, cost: 0.01 })]
+		render(<CacheTimer messages={messages} modelId={modelId} provider="bedrock" />)
+		const chip = screen.getByTestId("cache-timer")
+		expect(chip.textContent).toContain("≈30:00")
+		act(() => {
+			vi.advanceTimersByTime(1000)
+		})
+		expect(chip.textContent).toContain("≈29:59")
+	})
+
+	it("does not imply a warm Bedrock GPT cache when usage reports no cache tokens", () => {
+		const messages = [req(START, { cacheReads: 0, cacheWrites: 0, cost: 0.01 })]
+		render(<CacheTimer messages={messages} modelId="openai.gpt-5.6-terra" provider="bedrock" />)
+		expect(screen.queryByTestId("cache-timer")).toBeNull()
+	})
+
 	it("renders nothing for providers without a documented TTL", () => {
 		const messages = [req(START, { cacheReads: 500, cacheWrites: 0, cost: 0.01 })]
 		const { container } = render(<CacheTimer messages={messages} modelId="gemini-3-pro" provider="gemini" />)
