@@ -17,3 +17,7 @@ The previous 4.1.16 main is preserved at
 
 JetBrains sources must remain available; its fork CI is disabled, not deleted.
 Also follow `.clinerules/general.md` and `.clinerules/network.md`.
+
+## Cumulative fork releases (mandatory)
+
+Every numbered patched VSIX is cumulative. Follow `docs/agent-instructions/fork-regression-inventory.md` before opening or merging any PR. Branch from the latest `main`; rebase or merge updated `main` before CI, and never reconstruct an older patch or replace whole fork files with upstream copies. Compare the candidate with the last published commit, review every affected fork feature and preserve its tests. A missing feature, disabled regression test, lost provider/model behavior or version mismatch blocks the release. Explicit owner approval is required for intentional feature retirement. Record agent/model, prior and new commit/version, affected feature checks, CI results and any live-validation gaps in the PR.
