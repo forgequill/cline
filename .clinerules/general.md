@@ -209,3 +209,7 @@ const isGenerating = explanationInfo.status === "generating" && !wasCancelled
 **See also:** `BrowserSessionRow.tsx` uses similar pattern with `isLastApiReqInterrupted` and `isLastMessageResume`.
 
 **Backend side:** When streaming is cancelled, clean up properly (close tabs, clear comments, etc.) by checking `taskState.abort` after the streaming function returns.
+
+## Cumulative patch regression gate
+
+Follow `AGENTS.md` and `docs/agent-instructions/fork-regression-inventory.md` on every patched PR. Cache countdown eligibility, model selection, detected cache usage and actual provider caching are separate concerns: test the real provider/model path, not just the component in isolation. Preserve the cumulative regression suite; do not delete or skip prior tests to make a build green. Any intentional feature removal needs owner approval and an updated inventory.
