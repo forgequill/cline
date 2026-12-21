@@ -135,10 +135,18 @@ export function getCacheTtl(provider: string | undefined, modelId: string | unde
 				return FIVE_MINUTES
 			}
 			return getOpenAiGptTtl(id) ?? FIVE_MINUTES_APPROX
+		case "bedrock": {
+			if (isClaudeModel(id)) {
+				return FIVE_MINUTES
+			}
+			// OpenAI models on Bedrock can report implicit cache hits without cachePoint blocks.
+			// Use the OpenAI TTL policy as an estimate: Converse does not expose an expiry timestamp.
+			// Never enable explicit cache points or keep-warm as a side effect of showing the timer.
+			const gptTtl = /(?:^|\.)openai\.gpt-5(?:\.|:|$)/i.test(id) ? getOpenAiGptTtl(id) : undefined
+			return gptTtl ? { ...gptTtl, approx: true } : undefined
+		}
 		case "vertex":
-		case "bedrock":
 		case "openrouter":
-			// Only Claude models get cache_control / cachePoint breakpoints (5m ephemeral, refreshed on hit).
 			return isClaudeModel(id) ? FIVE_MINUTES : undefined
 		case "openai-native":
 			return getOpenAiGptTtl(id)
