@@ -77,3 +77,15 @@ This helps reviewers see what you've built without having to pull down and test 
 ### Additional Notes
 
 <!-- Add any additional notes for reviewers -->
+
+### Fork cumulative release check (required)
+
+- [ ] Latest `main` is the ancestor; manifest, lock and workflow use the next patch suffix.
+- [ ] Reviewed the [fork feature inventory](https://github.com/forgequill/cline/blob/main/docs/agent-instructions/fork-regression-inventory.md) against the candidate diff and retained prior regression tests.
+- [ ] Recorded provider/model combinations, compatibility/VSIX verification and any live validation still pending.
+- [ ] All intentional retirements have explicit owner approval (or none).
+
+Previous patch/commit:
+New patch/commit:
+Agent and LLM:
+Affected prior features and test evidence:
