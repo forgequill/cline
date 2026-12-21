@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PATCH_VERSION: 4.0.13-patched-v45
+  PATCH_VERSION: 4.0.13-patched-v46
 jobs:
   build-vsix:
     runs-on: ubuntu-latest
@@ -25,8 +25,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - name: Enforce 4.0.13 deployment line
         run: node -e 'const p=require("./apps/vscode/package.json"); if (!/^4\.0\.13-patched-v[0-9]+$/.test(p.version) || p.version !== process.env.PATCH_VERSION || p.engines.vscode !== "^1.84.0") throw new Error("Only the Cline 4.0.13 / VS Code 1.98.2 deployment line may be built")'
+      - name: Verify cumulative PR ancestry and version
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git merge-base --is-ancestor "$BASE_SHA" HEAD || { echo "Update branch from latest main before building"; exit 1; }
+          node -e 'const cp=require("node:child_process"); const base=JSON.parse(cp.execFileSync("git",["show",process.env.BASE_SHA+":apps/vscode/package.json"],{encoding:"utf8"})); const candidate=require("./apps/vscode/package.json"); const suffix=v=>Number(/^4\.0\.13-patched-v(\d+)$/.exec(v)?.[1]); if(suffix(candidate.version)!==suffix(base.version)+1) throw new Error("Patch version must be the next cumulative version")'
+      - name: Verify lockfile version
+        run: node -e 'const p=require("./apps/vscode/package.json"); const l=require("./apps/vscode/package-lock.json"); if(l.version!==p.version || l.packages[""].version!==p.version) throw new Error("Version mismatch in lockfile")'
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -44,9 +54,9 @@ jobs:
       - name: Run webview tests
         working-directory: apps/vscode
         run: npm run test:webview
-      - name: Run hook, prompt, Bedrock and marketplace regressions
+      - name: Run cumulative fork regressions
         working-directory: apps/vscode
-        run: npx cross-env TS_NODE_PROJECT=./tsconfig.unit-test.json mocha --no-config --require ts-node/register --require tsconfig-paths/register --require ./src/test/requires.ts --timeout 20000 --exit src/test/chat-usability.test.ts src/core/task/__tests__/Task.multiSelectAnswer.test.ts src/core/task/tools/handlers/__tests__/AskFollowupQuestionMultiSelectToolHandler.test.ts src/test/hook-executor.test.ts 'src/core/hooks/__tests__/*.test.ts' 'src/core/prompts/system-prompt/__tests__/*.test.ts' src/core/api/providers/__tests__/bedrock.test.ts src/utils/__tests__/model-utils.test.ts src/test/core/controller/marketplace-filtering.test.ts src/services/bifrost-skills/bifrost-skills.test.ts src/core/context/instructions/user-instructions/__tests__/skills.test.ts src/core/api/providers/__tests__/prompt-cache-wire.test.ts src/core/context/context-management/__tests__/compaction-tool-results.test.ts src/core/task/tools/handlers/__tests__/UseMcpToolHandler.structuredResults.test.ts src/core/task/tools/handlers/__tests__/UseSkillToolHandler.skillRoot.test.ts src/core/task/tools/handlers/__tests__/UseSkillToolHandler.multiSkill.test.ts
+        run: npx cross-env TS_NODE_PROJECT=./tsconfig.unit-test.json mocha --no-config --require ts-node/register --require tsconfig-paths/register --require ./src/test/requires.ts --timeout 20000 --exit src/test/chat-usability.test.ts src/core/task/__tests__/Task.multiSelectAnswer.test.ts src/core/task/tools/handlers/__tests__/AskFollowupQuestionMultiSelectToolHandler.test.ts src/test/hook-executor.test.ts 'src/core/hooks/__tests__/*.test.ts' 'src/core/prompts/system-prompt/__tests__/*.test.ts' src/core/api/providers/__tests__/bedrock.test.ts src/utils/__tests__/model-utils.test.ts src/test/core/controller/marketplace-filtering.test.ts src/services/bifrost-skills/bifrost-skills.test.ts src/core/context/instructions/user-instructions/__tests__/skills.test.ts src/core/api/providers/__tests__/prompt-cache-wire.test.ts src/core/context/context-management/__tests__/compaction-tool-results.test.ts src/core/task/tools/handlers/__tests__/UseMcpToolHandler.structuredResults.test.ts src/core/task/tools/handlers/__tests__/UseSkillToolHandler.skillRoot.test.ts src/core/task/tools/handlers/__tests__/UseSkillToolHandler.multiSkill.test.ts src/shared/__tests__/cache-ttl.test.ts src/core/task/__tests__/CacheKeepAlive.test.ts src/shared/__tests__/mcpToolPolicy.test.ts src/core/api/__tests__/index.test.ts src/integrations/checkpoints/__tests__/CheckpointGitOperations.test.ts src/core/context/instructions/user-instructions/__tests__/rule-loading.test.ts src/core/context/context-management/__tests__/ContextManager.test.ts src/core/controller/__tests__/togglePlanActMode.test.ts src/integrations/terminal/__tests__/CommandExecutor.reveal.test.ts src/core/api/providers/__tests__/anthropic.test.ts src/core/api/providers/__tests__/vertex.test.ts src/core/task/__tests__/Task.processNativeToolCalls.test.ts
       - name: Check chat scrolling in Chromium
         working-directory: apps/vscode
         run: |
