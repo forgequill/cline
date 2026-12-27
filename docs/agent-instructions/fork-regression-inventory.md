@@ -1,6 +1,6 @@
-# Cumulative Worklab fork regression inventory
+# Cumulative deployment fork regression inventory
 
-This is a protected compatibility contract for the **4.0.13-patched-vN** VSIX running on **VS Code 1.98.2** in Worklab (air-gapped, Remote SSH/devcontainers, AWS Bedrock GovCloud). All releases are cumulative. This list is a living minimum, not an exhaustive replacement for diffs and tests.
+This inventory covers the forked extension in supported development environments. All releases are cumulative. This list is a living minimum, not an exhaustive replacement for diffs and tests.
 
 ## Release audit (2026-12-21)
 
@@ -9,7 +9,7 @@ This is a protected compatibility contract for the **4.0.13-patched-vN** VSIX ru
 - v44: `b9358a287c82f1cee5980d5342d5a6bd7c4c0870` (PR #62).
 - v45: `30b1bd2127a124089b1154586cf976350ca9d1b5` (PR #63).
 - GitHub compare v14 → v45: 99 commits ahead, zero behind, 152 changed paths, no removed or renamed paths. v39 → v44: 17 commits ahead, zero behind, 32 changed paths, no removals. The cache timer, task header, TTL logic and corresponding tests are identical at v39/v44/v45. This is source/ancestry evidence, not proof of every feature's running behavior.
-- The timer issue is a pre-existing provider coverage gap: `getCacheTtl()` hid non-Claude Bedrock models even with reported cache hits. v46 adds estimated display for Bedrock GPT-5.x (GPT-5.6+ ~30 minutes, earlier ~5 minutes), separate from explicit cache support. Actual cache hits remain required; no inference/keep-warm changes. Bedrock Converse does not report expiration; verify in Worklab.
+- The timer issue is a pre-existing provider coverage gap: `getCacheTtl()` hid non-Claude Bedrock models even with reported cache hits. v46 adds estimated display for Bedrock GPT-5.x (GPT-5.6+ ~30 minutes, earlier ~5 minutes), separate from explicit cache support. Actual cache hits remain required; no inference/keep-warm changes. Bedrock Converse does not report expiration; verify in deployment.
 - The existing targeted build workflow did not explicitly include cache TTL, keep-alive, and several other earlier feature tests. v46 adds them to the cumulative suite.
 
 ## Feature contract
@@ -36,10 +36,10 @@ This is a protected compatibility contract for the **4.0.13-patched-vN** VSIX ru
 
 1. Establish latest main SHA and latest successfully built VSIX version, including exact workflow/artifact and SHA256. Start from latest main, merge/rebase if it advances, never resurrect a stale worktree or replace whole legacy fork files with upstream SDK files.
 2. Compare base/candidate history and file changes (including deletions and renames). Cross-check this inventory and historical PRs for every touched subsystem. Add a matching row and regression test for each new feature. Intentional retirement requires explicit owner approval and an inventory update; do not silently drop tests or relax expectations just to pass.
-3. Verify behavior across actual provider/model/Plan/Act paths, including ARN-derived base model and API usage where applicable. A unit test that only mounts an isolated UI component does not prove Worklab behavior.
+3. Verify behavior across actual provider/model/Plan/Act paths, including ARN-derived base model and API usage where applicable. A unit test that only mounts an isolated UI component does not prove deployment behavior.
 4. Bump suffix once, in workflow, apps/vscode/package.json and both root version entries in apps/vscode/package-lock.json. CI verifies ancestry, version continuity, lock consistency, cumulative targeted unit tests, webview tests, Chromium and VS Code 1.98.2 integration, package manifest and SHA256. Keep all existing gates and expand coverage when needed.
 5. Document agent and LLM, diff rationale, affected prior feature checks, exact base/head, CI run and artifact, and any gaps. If CI fails, do not merge or distribute; fix the actual issue, not the gate.
-6. Worklab staging smoke test before rollout: install exact VSIX/checksum, confirm version and settings migration, offline startup, Bedrock base and custom ARN mapping, context limits/reasoning/cost, cache hits/countdown transitions and 1h/keep-warm where supported, MCP tool visibility, multi-select, Bifrost ZIP install, skill root/trust, chat UX and compaction. Keep the previous verified VSIX for rollback.
+6. deployment staging smoke test before rollout: install exact VSIX/checksum, confirm version and settings migration, offline startup, Bedrock base and custom ARN mapping, context limits/reasoning/cost, cache hits/countdown transitions and 1h/keep-warm where supported, MCP tool visibility, multi-select, Bifrost ZIP install, skill root/trust, chat UX and compaction. Keep the previous verified VSIX for rollback.
 
 Historical PRs: https://github.com/forgequill/cline/pulls?q=is%3Apr+is%3Amerged
 
