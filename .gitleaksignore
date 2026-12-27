@@ -1,6 +1,8 @@
 # Reviewed public upstream examples, client identifiers, and unsigned test tokens.
 062e597b7424d56e036ea2e24197b2e5688acd1a:src/core/api/providers/__tests__/claude-code.test.ts:generic-api-key:15
+1be314dfedc86a8f466da5e8d58e75e5334391d0:docs/enterprise-solutions/configuration/infrastructure-configuration/providers/custom.mdx:curl-auth-header:208
 1be314dfedc86a8f466da5e8d58e75e5334391d0:docs/enterprise-solutions/configuration/infrastructure-configuration/providers/custom.mdx:curl-auth-header:223
+1be314dfedc86a8f466da5e8d58e75e5334391d0:docs/enterprise-solutions/configuration/infrastructure-configuration/providers/litellm/overview.mdx:curl-auth-header:174
 1c7d33a4952168f969f93f0f289caa47aa527de9:src/shared/services/config/posthog-config.ts:generic-api-key:3
 2a351ffdd5cb68274460c6adad23b7f2ea55d63e:sdk/packages/core/src/services/storage/provider-settings-legacy-migration.test.ts:generic-api-key:314
 2c866c9265c737ee01ff144c193c772953e4a512:src/shared/services/config/posthog-config.ts:generic-api-key:16
