@@ -9,10 +9,10 @@ runtime, not on the version number alone.
 
 | Runtime | Where it runs | Tool vocabulary |
 |---|---|---|
-| VS Code extension ≤ 4.0.x (this fork: 4.0.13-patched) | Worklab VS Code 1.98.2 | **Legacy** |
+| VS Code extension ≤ 4.0.x (this fork: 4.0.13-patched) | deployment VS Code 1.98.2 | **Legacy** |
 | VS Code extension 4.1.x, legacy half of the A/B VSIX | upstream only | **Legacy** |
 | VS Code extension 4.1.x, SDK half of the A/B VSIX (4.1.0+) | upstream only | **SDK** |
-| Cline CLI 3.x (`cline` terminal), Kanban, Desktop, `@cline/sdk` | Worklab terminal (CLI 3.0.74) | **SDK** |
+| Cline CLI 3.x (`cline` terminal), Kanban, Desktop, `@cline/sdk` | deployment terminal (CLI 3.0.74) | **SDK** |
 
 Source of truth (regenerate this file from these, do not hand-edit from memory):
 
