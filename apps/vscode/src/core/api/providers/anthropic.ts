@@ -102,7 +102,7 @@ export class AnthropicHandler implements ApiHandler {
 		// Claude Opus 4.5+ uses adaptive thinking instead of budgeted extended thinking.
 		const isAdaptiveThinkingModel = isClaudeOpusAdaptiveThinkingModel(modelId)
 		const adaptiveThinking = isAdaptiveThinkingModel
-			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens)
+			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens, modelId)
 			: undefined
 		const adaptiveThinkingEnabled = adaptiveThinking?.enabled === true
 		const adaptiveThinkingEffort = adaptiveThinking?.effort

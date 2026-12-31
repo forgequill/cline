@@ -26,10 +26,20 @@ export function isClaudeAdaptiveThinkingModel(modelId?: string): boolean {
 
 export const isClaudeOpusAdaptiveThinkingModel = isClaudeAdaptiveThinkingModel
 
+// These models have native 1M context and do not allow thinking to be disabled.
+export function isClaude56Model(modelId?: string): boolean {
+	return /claude-(sonnet|opus)-5-6(?:$|[:/])/.test(modelId?.toLowerCase() ?? "")
+}
+
 export function resolveClaudeAdaptiveThinking(
 	reasoningEffort?: string,
 	legacyThinkingBudgetTokens?: number,
+	modelId?: string,
 ): ClaudeAdaptiveThinkingSettings {
+	if (isClaude56Model(modelId)) {
+		const effort = normalizeOpenaiReasoningEffort(reasoningEffort)
+		return { enabled: true, effort: effort === "none" ? "low" : effort }
+	}
 	if (reasoningEffort) {
 		const effort = normalizeOpenaiReasoningEffort(reasoningEffort)
 		return effort === "none" ? { enabled: false } : { enabled: true, effort }

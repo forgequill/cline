@@ -383,12 +383,12 @@ describe("AwsBedrockHandler", () => {
 	describe("adaptive thinking for custom Bedrock profiles", () => {
 		const profileArn = "arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:application-inference-profile/test-profile"
 
-		async function captureAnthropicCommand(reasoningEffort: string) {
+		async function captureAnthropicCommand(reasoningEffort: string, baseModel = "anthropic.claude-sonnet-5") {
 			const handler = new AwsBedrockHandler({
 				...mockOptions,
 				apiModelId: profileArn,
 				awsBedrockCustomSelected: true,
-				awsBedrockCustomModelBaseId: "anthropic.claude-sonnet-5",
+				awsBedrockCustomModelBaseId: baseModel,
 				reasoningEffort,
 				thinkingBudgetTokens: 1600,
 			})
@@ -401,6 +401,17 @@ describe("AwsBedrockHandler", () => {
 				// drain
 			}
 			return capturedCommand
+		}
+
+		for (const baseModel of ["anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-6"]) {
+			it(`uses mandatory adaptive thinking with legacy none for ${baseModel}`, async () => {
+				const command = await captureAnthropicCommand("none", baseModel)
+				command.input.modelId.should.equal(profileArn)
+				command.input.inferenceConfig.maxTokens.should.equal(128_000)
+				command.input.additionalModelRequestFields.thinking.should.deepEqual({ type: "adaptive" })
+				command.input.additionalModelRequestFields.output_config.should.deepEqual({ effort: "low" })
+				should.not.exist(command.input.additionalModelRequestFields.anthropic_beta)
+			})
 		}
 
 		it("should omit legacy thinking.type=enabled when Adaptive Thinking is none", async () => {

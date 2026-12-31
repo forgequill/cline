@@ -6,12 +6,14 @@ on:
       - v4.0.12-airgapped
       - main
       - fix/v4.0.12-consolidated
+      - feat/v4.0.12-claude-5-6-bims
+      - maintenance/v4.0.12
 concurrency:
   group: cline-v4.0.12-prompt-patch-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  PATCH_VERSION: 4.0.12-prompt-patch.13
+  PATCH_VERSION: 4.0.12-prompt-patch.14
 jobs:
   build-vsix:
     runs-on: ubuntu-latest
@@ -38,7 +40,7 @@ jobs:
         run: npm run test:webview
       - name: Run hook, prompt, Bedrock and marketplace regressions
         working-directory: apps/vscode
-        run: npx cross-env TS_NODE_PROJECT=./tsconfig.unit-test.json mocha --no-config --require ts-node/register --require tsconfig-paths/register --require ./src/test/requires.ts --timeout 20000 --exit src/test/hook-executor.test.ts 'src/core/hooks/__tests__/*.test.ts' 'src/core/prompts/system-prompt/__tests__/*.test.ts' src/core/api/providers/__tests__/bedrock.test.ts src/utils/__tests__/model-utils.test.ts src/test/core/controller/marketplace-filtering.test.ts
+        run: npx cross-env TS_NODE_PROJECT=./tsconfig.unit-test.json mocha --no-config --require ts-node/register --require tsconfig-paths/register --require ./src/test/requires.ts --timeout 20000 --exit src/test/hook-executor.test.ts 'src/core/hooks/__tests__/*.test.ts' 'src/core/prompts/system-prompt/__tests__/*.test.ts' src/core/api/providers/__tests__/bedrock.test.ts src/core/api/providers/__tests__/anthropic.test.ts src/utils/__tests__/model-utils.test.ts src/test/core/controller/marketplace-filtering.test.ts
       - name: Build and test on VS Code 1.98.2
         working-directory: apps/vscode
         env:

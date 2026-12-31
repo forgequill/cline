@@ -248,6 +248,26 @@ describe("AnthropicHandler", () => {
 			})
 		})
 
+		for (const modelId of ["claude-sonnet-5-6", "claude-opus-5-6"]) {
+			it(`uses native context and mandatory adaptive thinking for ${modelId}`, async () => {
+				const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId: modelId, reasoningEffort: "none" })
+				const standardCreate = sinon.stub().resolves(createAsyncIterable())
+				sinon.stub(handler as unknown as { ensureClient: () => unknown }, "ensureClient").returns({
+					messages: { create: standardCreate },
+				})
+				for await (const _chunk of handler.createMessage("system prompt", [{ role: "user", content: "Hello" }])) {
+				}
+				sinon.assert.calledOnce(standardCreate)
+				const requestBody = standardCreate.firstCall.args[0] as Record<string, any>
+				requestBody.model.should.equal(modelId)
+				requestBody.max_tokens.should.equal(128_000)
+				requestBody.thinking.should.deepEqual({ type: "adaptive" })
+				requestBody.output_config.should.deepEqual({ effort: "low" })
+				should.not.exist(standardCreate.firstCall.args[1])
+				handler.getModel().info.contextWindow.should.equal(1_000_000)
+			})
+		}
+
 		it("should use adaptive thinking and output_config for Claude Opus adaptive models", async () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",

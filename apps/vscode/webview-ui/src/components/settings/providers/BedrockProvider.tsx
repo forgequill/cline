@@ -1,7 +1,7 @@
 import { bedrockDefaultModelId, bedrockModels, CLAUDE_SONNET_1M_SUFFIX } from "@shared/api"
 import BedrockData from "@shared/providers/bedrock.json"
 import type { Mode } from "@shared/storage/types"
-import { isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
+import { isClaude56Model, isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
 import {
 	VSCodeCheckbox,
 	VSCodeDropdown,
@@ -58,8 +58,9 @@ export const BedrockProvider = ({ showModelOptions, isPopup, currentMode }: Bedr
 	const isAdaptiveThinkingModel =
 		isClaudeOpusAdaptiveThinkingModel(selectedModelId) ||
 		isClaudeOpusAdaptiveThinkingModel(modeFields.awsBedrockCustomModelBaseId)
+	const alwaysThinking = isClaude56Model((modeFields.awsBedrockCustomSelected ? modeFields.awsBedrockCustomModelBaseId : selectedModelId))
 	const adaptiveThinkingDefaultEffort =
-		resolveClaudeOpusAdaptiveThinking(modeFields.reasoningEffort, modeFields.thinkingBudgetTokens).effort ?? "none"
+		resolveClaudeOpusAdaptiveThinking(modeFields.reasoningEffort, modeFields.thinkingBudgetTokens, (modeFields.awsBedrockCustomSelected ? modeFields.awsBedrockCustomModelBaseId : selectedModelId)).effort ?? "none"
 	const [awsEndpointSelected, setAwsEndpointSelected] = useState(!!apiConfiguration?.awsBedrockEndpoint)
 
 	// Region combobox state
@@ -509,10 +510,10 @@ export const BedrockProvider = ({ showModelOptions, isPopup, currentMode }: Bedr
 
 					{isAdaptiveThinkingModel ? (
 						<ReasoningEffortSelector
-							allowedEfforts={["none", "low", "medium", "high", "xhigh"] as const}
+							allowedEfforts={alwaysThinking ? (["low", "medium", "high", "xhigh"] as const) : (["none", "low", "medium", "high", "xhigh"] as const)}
 							currentMode={currentMode}
 							defaultEffort={adaptiveThinkingDefaultEffort}
-							description="Use None to disable adaptive thinking. Higher effort increases response detail and token usage."
+							description={alwaysThinking ? "Adaptive thinking is required. Low reduces token usage; higher effort increases depth." : "Use None to disable adaptive thinking. Higher effort increases response detail and token usage."}
 							label="Adaptive Thinking"
 						/>
 					) : SUPPORTED_BEDROCK_THINKING_MODELS.includes(selectedModelId) ||

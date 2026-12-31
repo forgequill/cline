@@ -11,8 +11,8 @@ import {
 } from "@aws-sdk/client-bedrock-runtime"
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers"
 import { type BedrockModelId, bedrockDefaultModelId, bedrockModels, CLAUDE_SONNET_1M_SUFFIX, type ModelInfo } from "@shared/api"
-import { isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
-import { calculateApiCostOpenAI, calculateApiCostQwen } from "@utils/cost"
+import { isClaude56Model, isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
+import { calculateApiCostAnthropic, calculateApiCostOpenAI, calculateApiCostQwen } from "@utils/cost"
 import { ExtensionRegistryInfo } from "@/registry"
 import type { ClineStorageMessage } from "@/shared/messages/content"
 import { Logger } from "@/shared/services/Logger"
@@ -364,12 +364,12 @@ export class AwsBedrockHandler implements ApiHandler {
 	 */
 	async getModelId(): Promise<string> {
 		if (!this.options.awsBedrockCustomSelected && this.options.awsUseCrossRegionInference) {
-			if (this.getModel().info.supportsGlobalEndpoint && this.options.awsUseGlobalInference) {
-				return `global.${this.getModel().id}`
-			}
 			const region = this.getRegion()
 			if (region.startsWith("us-gov-")) {
 				return `us-gov.${this.getModel().id}`
+			}
+			if (this.getModel().info.supportsGlobalEndpoint && this.options.awsUseGlobalInference) {
+				return `global.${this.getModel().id}`
 			}
 
 			const regionPrefix = region.slice(0, 3)
@@ -697,7 +697,9 @@ export class AwsBedrockHandler implements ApiHandler {
 							outputTokens,
 							cacheReadTokens: cacheReadInputTokens,
 							cacheWriteTokens: cacheWriteInputTokens,
-							totalCost: calculateApiCostOpenAI(
+							totalCost: (isClaude56Model(
+								this.options.awsBedrockCustomSelected ? this.options.awsBedrockCustomModelBaseId : this.options.apiModelId,
+							) ? calculateApiCostAnthropic : calculateApiCostOpenAI)(
 								modelInfo,
 								inputTokens,
 								outputTokens,
@@ -978,7 +980,7 @@ export class AwsBedrockHandler implements ApiHandler {
 			(this.options.awsBedrockCustomSelected ? this.options.awsBedrockCustomModelBaseId : undefined) || modelId
 		const isAdaptiveThinkingModel = isClaudeOpusAdaptiveThinkingModel(thinkingCapabilityModelId)
 		const adaptiveThinking = isAdaptiveThinkingModel
-			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens)
+			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens, thinkingCapabilityModelId)
 			: undefined
 		const adaptiveThinkingEnabled = adaptiveThinking?.enabled === true
 		const adaptiveThinkingEffort = adaptiveThinking?.effort
