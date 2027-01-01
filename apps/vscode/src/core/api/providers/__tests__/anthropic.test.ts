@@ -248,6 +248,70 @@ describe("AnthropicHandler", () => {
 			})
 		})
 
+		for (const modelId of ["claude-sonnet-5-6", "claude-opus-5-6"]) {
+			it(`uses native context and mandatory adaptive thinking for ${modelId}`, async () => {
+				const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId: modelId, reasoningEffort: "none" })
+				const standardCreate = sinon.stub().resolves(createAsyncIterable())
+				sinon.stub(handler as unknown as { ensureClient: () => unknown }, "ensureClient").returns({
+					messages: { create: standardCreate },
+				})
+				for await (const _chunk of handler.createMessage("system prompt", [{ role: "user", content: "Hello" }])) {
+				}
+				sinon.assert.calledOnce(standardCreate)
+				const requestBody = standardCreate.firstCall.args[0] as Record<string, any>
+				requestBody.model.should.equal(modelId)
+				requestBody.max_tokens.should.equal(128_000)
+				requestBody.thinking.should.deepEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } })
+				requestBody.output_config.should.deepEqual({ effort: "low" })
+				standardCreate.firstCall.args[1].should.deepEqual({ headers: { "anthropic-beta": "thinking-binding-controls-2026-08-01" } })
+				should(handler.getModel().info.contextWindow).equal(1_000_000)
+			})
+		}
+
+		it("captures empty signed and multiple thinking blocks in original order before a tool call", async () => {
+			const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-sonnet-5-6" })
+			const wire = [
+				{ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+				{ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "signature-one" } },
+				{ type: "content_block_stop", index: 0 },
+				{ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+				{ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Reading file." } },
+				{ type: "content_block_stop", index: 1 },
+				{ type: "content_block_start", index: 2, content_block: { type: "thinking", thinking: "", signature: "" } },
+				{ type: "content_block_delta", index: 2, delta: { type: "thinking_delta", thinking: "summary" } },
+				{ type: "content_block_delta", index: 2, delta: { type: "signature_delta", signature: "signature-two" } },
+				{ type: "content_block_stop", index: 2 },
+				{ type: "content_block_start", index: 3, content_block: { type: "tool_use", id: "call-1", name: "read_file", input: {} } },
+				{ type: "content_block_delta", index: 3, delta: { type: "input_json_delta", partial_json: '{"path":' } },
+				{ type: "content_block_delta", index: 3, delta: { type: "input_json_delta", partial_json: '"README.md"}' } },
+				{ type: "content_block_stop", index: 3 },
+			]
+			const create = sinon.stub().resolves(createAsyncIterable(wire))
+			sinon.stub(handler as unknown as { ensureClient: () => unknown }, "ensureClient").returns({ messages: { create } })
+			const user = { role: "user" as const, content: "Read the file" }
+			const results = []
+			for await (const chunk of handler.createMessage("system", [user])) {
+				results.push(chunk)
+			}
+			const blocks = results.flatMap((chunk) => chunk.type === "preserved_assistant_block" ? [chunk.block] : [])
+			blocks.should.deepEqual([
+				{ type: "thinking", thinking: "", signature: "signature-one" },
+				{ type: "text", text: "Reading file." },
+				{ type: "thinking", thinking: "summary", signature: "signature-two" },
+				{ type: "tool_use", id: "call-1", name: "read_file", input: { path: "README.md" } },
+			])
+			results[results.length - 2].type.should.equal("preserved_assistant_block")
+			results[results.length - 1].type.should.equal("tool_calls")
+			const history = [
+				user,
+				{ role: "assistant" as const, content: blocks, preservedThinking: true, modelInfo: { providerId: "anthropic", modelId: "claude-sonnet-5-6", mode: "act" as const } },
+				{ role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: "call-1", content: "contents" }] },
+			]
+			for await (const _chunk of handler.createMessage("changed system", history)) {
+			}
+			create.secondCall.args[0].messages[1].content.should.deepEqual(blocks)
+		})
+
 		it("should use adaptive thinking and output_config for Claude Opus adaptive models", async () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",

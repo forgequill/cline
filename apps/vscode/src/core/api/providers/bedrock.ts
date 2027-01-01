@@ -1,7 +1,7 @@
 // Import proper AWS SDK types
 
 import type { Tool as AnthropicTool } from "@anthropic-ai/sdk/resources/index"
-import type { ContentBlock, Message, ToolConfiguration } from "@aws-sdk/client-bedrock-runtime"
+import type { ContentBlock, ConverseStreamOutput, Message, ToolConfiguration } from "@aws-sdk/client-bedrock-runtime"
 import {
 	BedrockRuntimeClient,
 	ConversationRole,
@@ -11,8 +11,8 @@ import {
 } from "@aws-sdk/client-bedrock-runtime"
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers"
 import { type BedrockModelId, bedrockDefaultModelId, bedrockModels, CLAUDE_SONNET_1M_SUFFIX, type ModelInfo } from "@shared/api"
-import { isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
-import { calculateApiCostOpenAI, calculateApiCostQwen } from "@utils/cost"
+import { isClaude56Model, isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
+import { calculateApiCostAnthropic, calculateApiCostOpenAI, calculateApiCostQwen } from "@utils/cost"
 import { ExtensionRegistryInfo } from "@/registry"
 import type { ClineStorageMessage } from "@/shared/messages/content"
 import { Logger } from "@/shared/services/Logger"
@@ -20,6 +20,7 @@ import type { ClineTool } from "@/shared/tools"
 import type { ApiHandler, CommonApiHandlerOptions } from "../"
 import { withRetry } from "../retry"
 import { convertToR1Format } from "../transform/r1-format"
+import { emitPreservedBlock, preparePreservedThinkingHistory, THINKING_BINDING_BETA } from "../transform/preserved-thinking"
 import type { ApiStream } from "../transform/stream"
 
 export interface AwsBedrockHandlerOptions extends CommonApiHandlerOptions {
@@ -364,12 +365,12 @@ export class AwsBedrockHandler implements ApiHandler {
 	 */
 	async getModelId(): Promise<string> {
 		if (!this.options.awsBedrockCustomSelected && this.options.awsUseCrossRegionInference) {
-			if (this.getModel().info.supportsGlobalEndpoint && this.options.awsUseGlobalInference) {
-				return `global.${this.getModel().id}`
-			}
 			const region = this.getRegion()
 			if (region.startsWith("us-gov-")) {
 				return `us-gov.${this.getModel().id}`
+			}
+			if (this.getModel().info.supportsGlobalEndpoint && this.options.awsUseGlobalInference) {
+				return `global.${this.getModel().id}`
 			}
 
 			const regionPrefix = region.slice(0, 3)
@@ -657,6 +658,10 @@ export class AwsBedrockHandler implements ApiHandler {
 			const client = await this.getBedrockClient()
 			const response = await client.send(command)
 
+			if (response.stream && isClaude56Model(this.options.awsBedrockCustomSelected ? this.options.awsBedrockCustomModelBaseId : command.input.modelId)) {
+				yield* this.executePreservedConverseStream(response.stream, modelInfo)
+				return
+			}
 			if (response.stream) {
 				// Buffer content by contentBlockIndex to handle multi-block responses correctly
 				const contentBuffers: Record<number, string> = {}
@@ -697,7 +702,9 @@ export class AwsBedrockHandler implements ApiHandler {
 							outputTokens,
 							cacheReadTokens: cacheReadInputTokens,
 							cacheWriteTokens: cacheWriteInputTokens,
-							totalCost: calculateApiCostOpenAI(
+							totalCost: (isClaude56Model(
+								this.options.awsBedrockCustomSelected ? this.options.awsBedrockCustomModelBaseId : this.options.apiModelId,
+							) ? calculateApiCostAnthropic : calculateApiCostOpenAI)(
 								modelInfo,
 								inputTokens,
 								outputTokens,
@@ -857,6 +864,87 @@ export class AwsBedrockHandler implements ApiHandler {
 		}
 	}
 
+	/** Claude 5.6 requires the original signed content blocks, in wire order. */
+	private async *executePreservedConverseStream(stream: AsyncIterable<ConverseStreamOutput>, modelInfo: ModelInfo): ApiStream {
+		type Pending = { text: string; signature: string; redacted: Uint8Array[]; reasoning: boolean; tool?: ToolUseStart; input: string }
+		const blocks = new Map<number, Pending>()
+		const get = (index: number): Pending => {
+			let block = blocks.get(index)
+			if (!block) {
+				block = { text: "", signature: "", redacted: [], reasoning: false, input: "" }
+				blocks.set(index, block)
+			}
+			return block
+		}
+		for await (const chunk of stream) {
+			if (chunk.contentBlockStart?.contentBlockIndex !== undefined) {
+				const start = chunk.contentBlockStart
+				const block = get(start.contentBlockIndex!)
+				if (start.start?.toolUse?.toolUseId && start.start.toolUse.name) {
+					block.tool = { toolUseId: start.start.toolUse.toolUseId, name: start.start.toolUse.name }
+				}
+			}
+			if (chunk.contentBlockDelta?.contentBlockIndex !== undefined) {
+				const block = get(chunk.contentBlockDelta.contentBlockIndex)
+				const delta = chunk.contentBlockDelta.delta
+				if (delta?.reasoningContent) {
+					block.reasoning = true
+					block.text += delta.reasoningContent.text ?? ""
+					block.signature += delta.reasoningContent.signature ?? ""
+					if (delta.reasoningContent.redactedContent) {
+						block.redacted.push(delta.reasoningContent.redactedContent)
+					}
+				} else if (delta?.toolUse) {
+					block.input += delta.toolUse.input ?? ""
+				} else if (delta?.text !== undefined) {
+					block.text += delta.text
+				}
+			}
+			if (chunk.contentBlockStop?.contentBlockIndex !== undefined) {
+				const index = chunk.contentBlockStop.contentBlockIndex
+				const block = blocks.get(index)
+				if (block) {
+					blocks.delete(index)
+					if (block.tool) {
+						yield* emitPreservedBlock({ type: "tool_use", id: block.tool.toolUseId, name: block.tool.name, input: JSON.parse(block.input || "{}") })
+					} else if (block.redacted.length) {
+						yield* emitPreservedBlock({ type: "redacted_thinking", data: Buffer.concat(block.redacted).toString("base64") })
+					} else if (block.reasoning) {
+						if (!block.signature) {
+							throw new Error("Claude 5.6 returned an incomplete reasoning block")
+						}
+						yield* emitPreservedBlock({ type: "thinking", thinking: block.text, signature: block.signature })
+					} else if (block.text) {
+						yield* emitPreservedBlock({ type: "text", text: block.text })
+					}
+				}
+			}
+			if (chunk.metadata?.usage) {
+				const usage = chunk.metadata.usage
+				const inputTokens = usage.inputTokens ?? 0
+				const outputTokens = usage.outputTokens ?? 0
+				const cacheWriteTokens = usage.cacheWriteInputTokens ?? 0
+				const cacheReadTokens = usage.cacheReadInputTokens ?? 0
+				yield {
+					type: "usage",
+					inputTokens,
+					outputTokens,
+					cacheWriteTokens,
+					cacheReadTokens,
+					totalCost: calculateApiCostAnthropic(modelInfo, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens),
+				}
+			}
+			const error = chunk.validationException ?? chunk.internalServerException ?? chunk.modelStreamErrorException ??
+				chunk.throttlingException ?? chunk.serviceUnavailableException
+			if (error) {
+				throw error
+			}
+		}
+		if (blocks.size) {
+			throw new Error("Claude 5.6 stream ended with incomplete content blocks")
+		}
+	}
+
 	/**
 	 * Handles Bedrock stream errors in a unified way
 	 */
@@ -955,8 +1043,13 @@ export class AwsBedrockHandler implements ApiHandler {
 		enable1mContextWindow: boolean,
 		tools?: ClineTool[],
 	): ApiStream {
-		// Format messages for Anthropic model using unified formatter
-		const formattedMessages = this.formatMessagesForConverseAPI(messages)
+		// Preserve exact Claude 5.6 blocks; legacy models keep their existing serializer.
+		const capabilityId = (this.options.awsBedrockCustomSelected ? this.options.awsBedrockCustomModelBaseId : undefined) || modelId
+		const preserveThinking = isClaude56Model(capabilityId)
+		if (preserveThinking) {
+			messages = preparePreservedThinkingHistory(messages, "bedrock")
+		}
+		const formattedMessages = this.formatMessagesForConverseAPI(messages, preserveThinking)
 
 		// Get model info and message indices for caching
 		const userMsgIndices = messages.reduce((acc, msg, index) => (msg.role === "user" ? [...acc, index] : acc), [] as number[])
@@ -978,7 +1071,7 @@ export class AwsBedrockHandler implements ApiHandler {
 			(this.options.awsBedrockCustomSelected ? this.options.awsBedrockCustomModelBaseId : undefined) || modelId
 		const isAdaptiveThinkingModel = isClaudeOpusAdaptiveThinkingModel(thinkingCapabilityModelId)
 		const adaptiveThinking = isAdaptiveThinkingModel
-			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens)
+			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens, thinkingCapabilityModelId)
 			: undefined
 		const adaptiveThinkingEnabled = adaptiveThinking?.enabled === true
 		const adaptiveThinkingEffort = adaptiveThinking?.effort
@@ -998,6 +1091,7 @@ export class AwsBedrockHandler implements ApiHandler {
 					thinking: {
 						type: isAdaptiveThinkingModel ? "adaptive" : "enabled",
 						...(isAdaptiveThinkingModel ? {} : { budget_tokens: budget_tokens }),
+						...(preserveThinking && { block_binding: { prefix_mismatch_behavior: "drop_block" } }),
 					},
 				}),
 				...(adaptiveThinkingEffort && {
@@ -1005,9 +1099,9 @@ export class AwsBedrockHandler implements ApiHandler {
 						effort: adaptiveThinkingEffort,
 					},
 				}),
-				...(enable1mContextWindow && {
-					anthropic_beta: ["context-1m-2025-08-07"],
-				}),
+				...(preserveThinking
+					? { anthropic_beta: [THINKING_BINDING_BETA] }
+					: enable1mContextWindow ? { anthropic_beta: ["context-1m-2025-08-07"] } : {}),
 			},
 		})
 
@@ -1019,7 +1113,7 @@ export class AwsBedrockHandler implements ApiHandler {
 	 * Formats messages for models using the Converse API specification
 	 * Used by both Anthropic and Nova models to avoid code duplication
 	 */
-	private formatMessagesForConverseAPI(messages: ClineStorageMessage[]): Message[] {
+	private formatMessagesForConverseAPI(messages: ClineStorageMessage[], preserveThinking = false): Message[] {
 		return messages.map((message) => {
 			// Determine role (user or assistant)
 			const role = message.role === "user" ? ConversationRole.USER : ConversationRole.ASSISTANT
@@ -1054,10 +1148,15 @@ export class AwsBedrockHandler implements ApiHandler {
 							}
 						}
 
-						// Skip thinking blocks - Bedrock Converse API handles thinking via
-						// the thinking config parameter, not by replaying blocks in history
-						if (item.type === "thinking" || item.type === "redacted_thinking") {
-							return null
+						if (item.type === "thinking") {
+							return preserveThinking && item.signature
+								? { reasoningContent: { reasoningText: { text: item.thinking, signature: item.signature } } }
+								: null
+						}
+						if (item.type === "redacted_thinking") {
+							return preserveThinking && item.data
+								? { reasoningContent: { redactedContent: Buffer.from(item.data, "base64") } }
+								: null
 						}
 
 						if (item.type === "tool_result") {

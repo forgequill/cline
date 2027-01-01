@@ -383,12 +383,12 @@ describe("AwsBedrockHandler", () => {
 	describe("adaptive thinking for custom Bedrock profiles", () => {
 		const profileArn = "arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:application-inference-profile/test-profile"
 
-		async function captureAnthropicCommand(reasoningEffort: string) {
+		async function captureAnthropicCommand(reasoningEffort: string, baseModel = "anthropic.claude-sonnet-5") {
 			const handler = new AwsBedrockHandler({
 				...mockOptions,
 				apiModelId: profileArn,
 				awsBedrockCustomSelected: true,
-				awsBedrockCustomModelBaseId: "anthropic.claude-sonnet-5",
+				awsBedrockCustomModelBaseId: baseModel,
 				reasoningEffort,
 				thinkingBudgetTokens: 1600,
 			})
@@ -401,6 +401,17 @@ describe("AwsBedrockHandler", () => {
 				// drain
 			}
 			return capturedCommand
+		}
+
+		for (const baseModel of ["anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-6"]) {
+			it(`uses mandatory adaptive thinking with legacy none for ${baseModel}`, async () => {
+				const command = await captureAnthropicCommand("none", baseModel)
+				command.input.modelId.should.equal(profileArn)
+				command.input.inferenceConfig.maxTokens.should.equal(128_000)
+				command.input.additionalModelRequestFields.thinking.should.deepEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } })
+				command.input.additionalModelRequestFields.output_config.should.deepEqual({ effort: "low" })
+				command.input.additionalModelRequestFields.anthropic_beta.should.deepEqual(["thinking-binding-controls-2026-08-01"])
+			})
 		}
 
 		it("should omit legacy thinking.type=enabled when Adaptive Thinking is none", async () => {
@@ -424,6 +435,60 @@ describe("AwsBedrockHandler", () => {
 
 		beforeEach(() => {
 			handler = new AwsBedrockHandler(mockOptions)
+		})
+
+		it("preserves signed, empty, redacted and text blocks before complete 5.6 tool invocation and replay", async () => {
+			const modelId = "anthropic.claude-sonnet-5-6"
+			const h = new AwsBedrockHandler({ ...mockOptions, apiModelId: modelId })
+			const delta = (index: number, value: unknown) => ({ contentBlockDelta: { contentBlockIndex: index, delta: value } })
+			const stop = (index: number) => ({ contentBlockStop: { contentBlockIndex: index } })
+			const chunks = [
+				delta(0, { reasoningContent: { signature: "sig-1" } }), stop(0),
+				delta(1, { reasoningContent: { redactedContent: Uint8Array.from([1]) } }),
+				delta(1, { reasoningContent: { redactedContent: Uint8Array.from([2, 3]) } }), stop(1),
+				delta(2, { text: "Reading file." }), stop(2),
+				delta(3, { reasoningContent: { text: "summary" } }),
+				delta(3, { reasoningContent: { signature: "sig-" } }),
+				delta(3, { reasoningContent: { signature: "2" } }), stop(3),
+				{ contentBlockStart: { contentBlockIndex: 4, start: { toolUse: { toolUseId: "call-1", name: "read_file" } } } },
+				delta(4, { toolUse: { input: '{"path":' } }),
+				delta(4, { toolUse: { input: '"README.md"}' } }), stop(4),
+				{ metadata: { usage: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 3 } } },
+			]
+			h["getBedrockClient"] = async () => new MockBedrockClient(chunks) as any
+			const command = new ConverseStreamCommand({ modelId, messages: [] })
+			const results = await collectGeneratorResults(h["executeConverseStream"](command, bedrockModels[modelId]))
+			const blocks = results.filter((x) => x.type === "preserved_assistant_block").map((x) => x.block)
+			blocks.should.deepEqual([
+				{ type: "thinking", thinking: "", signature: "sig-1" },
+				{ type: "redacted_thinking", data: "AQID" },
+				{ type: "text", text: "Reading file." },
+				{ type: "thinking", thinking: "summary", signature: "sig-2" },
+				{ type: "tool_use", id: "call-1", name: "read_file", input: { path: "README.md" } },
+			])
+			results.filter((x) => x.type === "tool_calls").should.have.length(1)
+			results[results.length - 3].type.should.equal("preserved_assistant_block")
+			const history: ClineStorageMessage[] = [
+				{ role: "user", content: "Read the file" },
+				{ role: "assistant", content: blocks, preservedThinking: true, modelInfo: { providerId: "bedrock", modelId, mode: "act" } },
+				{ role: "user", content: [{ type: "tool_result", tool_use_id: "call-1", content: "contents" }] },
+			]
+			let captured: any
+			h["executeConverseStream"] = async function* (request) { captured = request }
+			await collectGeneratorResults(h["createMessage"]("changed system", history))
+			captured.input.messages[1].content.should.deepEqual([
+				{ reasoningContent: { reasoningText: { text: "", signature: "sig-1" } } },
+				{ reasoningContent: { redactedContent: Buffer.from([1, 2, 3]) } },
+				{ text: "Reading file." },
+				{ reasoningContent: { reasoningText: { text: "summary", signature: "sig-2" } } },
+				{ toolUse: { toolUseId: "call-1", name: "read_file", input: { path: "README.md" } } },
+			])
+			captured.input.messages[2].content[0].toolResult.toolUseId.should.equal("call-1")
+			captured.input.additionalModelRequestFields.thinking.block_binding.prefix_mismatch_behavior.should.equal("drop_block")
+			// Legacy/reconstructed turns lack the provenance marker and must not replay a signature.
+			history[1].preservedThinking = false
+			await collectGeneratorResults(h["createMessage"]("changed system", history))
+			captured.input.messages[1].content.should.deepEqual([{ text: "Reading file." }, { toolUse: { toolUseId: "call-1", name: "read_file", input: { path: "README.md" } } }])
 		})
 
 		describe("thinking response handling (new API structure)", () => {

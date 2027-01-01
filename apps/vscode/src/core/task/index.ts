@@ -3399,6 +3399,7 @@ export class Task {
 			let assistantMessage = ""; // For UI display (includes XML)
 			let assistantTextOnly = ""; // For API history (text only, no tool XML)
 			let assistantTextSignature: string | undefined;
+			const preservedAssistantBlocks: ClineAssistantContent[] = [];
 
 			this.taskState.isStreaming = true;
 			let didReceiveUsageChunk = false;
@@ -3478,6 +3479,10 @@ export class Task {
 					}
 
 					switch (chunk.type) {
+						case "preserved_assistant_block": {
+							preservedAssistantBlocks.push(chunk.block);
+							break;
+						}
 						case "reasoning": {
 							// Process the reasoning delta through the handler
 							// Ensure details is always an array
@@ -3788,6 +3793,7 @@ export class Task {
 			const hasAccumulatedToolCalls =
 				toolUseHandler.getAllFinalizedToolUses().length > 0;
 			const assistantHasContent =
+				preservedAssistantBlocks.length > 0 ||
 				assistantMessage.length > 0 ||
 				this.useNativeToolCalls ||
 				hasAccumulatedToolCalls;
@@ -3848,7 +3854,8 @@ export class Task {
 				if (assistantContent.length > 0) {
 					await this.messageStateHandler.addToApiConversationHistory({
 						role: "assistant",
-						content: assistantContent,
+						content: preservedAssistantBlocks.length > 0 ? preservedAssistantBlocks : assistantContent,
+						...(preservedAssistantBlocks.length > 0 && { preservedThinking: true }),
 						modelInfo,
 						id: requestId,
 						metrics: {

@@ -14,13 +14,14 @@ import {
 	CLAUDE_SONNET_1M_SUFFIX,
 	ModelInfo,
 } from "@shared/api"
-import { isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
+import { isClaude56Model, isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
 import { buildExternalBasicHeaders } from "@/services/EnvUtils"
 import { ClineStorageMessage } from "@/shared/messages/content"
 import { fetch } from "@/shared/net"
 import { ApiHandler, CommonApiHandlerOptions } from "../index"
 import { withRetry } from "../retry"
 import { sanitizeAnthropicMessages } from "../transform/anthropic-format"
+import { emitPreservedBlock, preparePreservedThinkingHistory, THINKING_BINDING_BETA } from "../transform/preserved-thinking"
 import { ApiStream } from "../transform/stream"
 
 export const ANTHROPIC_FAST_MODE_BETA = "fast-mode-2026-02-01"
@@ -75,7 +76,13 @@ export class AnthropicHandler implements ApiHandler {
 			: baseModelId
 		const enable1mContextWindow = baseModelId.endsWith(CLAUDE_SONNET_1M_SUFFIX)
 		// Context selection is independent of prompt caching.
-		const requestOptions = enable1mContextWindow ? { headers: { "anthropic-beta": "context-1m-2025-08-07" } } : undefined
+		const preserveThinking = isClaude56Model(modelId)
+		const requestOptions = preserveThinking
+			? { headers: { "anthropic-beta": THINKING_BINDING_BETA } }
+			: enable1mContextWindow ? { headers: { "anthropic-beta": "context-1m-2025-08-07" } } : undefined
+		if (preserveThinking) {
+			messages = preparePreservedThinkingHistory(messages, "anthropic")
+		}
 		const fastModeBetas = enable1mContextWindow
 			? [ANTHROPIC_FAST_MODE_BETA, "context-1m-2025-08-07"]
 			: [ANTHROPIC_FAST_MODE_BETA]
@@ -102,14 +109,14 @@ export class AnthropicHandler implements ApiHandler {
 		// Claude Opus 4.5+ uses adaptive thinking instead of budgeted extended thinking.
 		const isAdaptiveThinkingModel = isClaudeOpusAdaptiveThinkingModel(modelId)
 		const adaptiveThinking = isAdaptiveThinkingModel
-			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens)
+			? resolveClaudeOpusAdaptiveThinking(this.options.reasoningEffort, budget_tokens, modelId)
 			: undefined
 		const adaptiveThinkingEnabled = adaptiveThinking?.enabled === true
 		const adaptiveThinkingEffort = adaptiveThinking?.effort
 		const thinkingEnabled = isAdaptiveThinkingModel ? adaptiveThinkingEnabled : reasoningOn
 		const thinkingConfig = thinkingEnabled
 			? isAdaptiveThinkingModel
-				? ({ type: "adaptive" } as any)
+				? ({ type: "adaptive", ...(preserveThinking && { block_binding: { prefix_mismatch_behavior: "drop_block" } }) } as any)
 				: { type: "enabled", budget_tokens: budget_tokens }
 			: undefined
 		const outputConfig = isAdaptiveThinkingModel && adaptiveThinkingEffort ? { effort: adaptiveThinkingEffort } : undefined
@@ -168,6 +175,11 @@ export class AnthropicHandler implements ApiHandler {
 			stream = useFastMode
 				? await createFastModeMessage(requestBody)
 				: await client.messages.create(requestBody, requestOptions)
+		}
+
+		if (preserveThinking) {
+			yield* this.executePreservedStream(stream)
+			return
 		}
 
 		const lastStartedToolCall = { id: "", name: "", arguments: "" }
@@ -291,6 +303,102 @@ export class AnthropicHandler implements ApiHandler {
 					lastStartedToolCall.arguments = ""
 					break
 			}
+		}
+	}
+
+	/** Keep exact wire blocks independent of the legacy UI accumulator. */
+	private async *executePreservedStream(stream: AsyncIterable<Anthropic.RawMessageStreamEvent | BetaRawMessageStreamEvent>): ApiStream {
+		type Pending = { kind: string; text: string; signature: string; data: string; id: string; name: string; input: string; initialInput?: unknown }
+		const blocks = new Map<number, Pending>()
+		for await (const chunk of stream) {
+			switch (chunk.type) {
+				case "message_start": {
+					const usage = chunk.message.usage
+					yield { type: "usage", inputTokens: usage.input_tokens || 0, outputTokens: usage.output_tokens || 0,
+						cacheWriteTokens: usage.cache_creation_input_tokens || undefined, cacheReadTokens: usage.cache_read_input_tokens || undefined }
+					break
+				}
+				case "message_delta":
+					yield { type: "usage", inputTokens: 0, outputTokens: chunk.usage.output_tokens || 0 }
+					break
+				case "content_block_start": {
+					const block = chunk.content_block
+					const pending: Pending = { kind: block.type, text: "", signature: "", data: "", id: "", name: "", input: "" }
+					switch (block.type) {
+						case "thinking":
+							pending.text = block.thinking
+							pending.signature = block.signature
+							break
+						case "redacted_thinking":
+							pending.data = block.data
+							break
+						case "text":
+							pending.text = block.text
+							break
+						case "tool_use":
+							pending.id = block.id
+							pending.name = block.name
+							pending.initialInput = block.input
+							break
+						default:
+							throw new Error("Unsupported Claude 5.6 content block")
+					}
+					blocks.set(chunk.index, pending)
+					break
+				}
+				case "content_block_delta": {
+					const block = blocks.get(chunk.index)
+					if (!block) {
+						throw new Error("Claude 5.6 content delta has no matching block")
+					}
+					const delta = chunk.delta
+					switch (delta.type) {
+						case "thinking_delta":
+							block.text += delta.thinking
+							break
+						case "signature_delta":
+							block.signature += delta.signature
+							break
+						case "text_delta":
+							block.text += delta.text
+							break
+						case "input_json_delta":
+							block.input += delta.partial_json
+							break
+						default:
+							throw new Error("Unsupported Claude 5.6 content delta")
+					}
+					break
+				}
+				case "content_block_stop": {
+					const block = blocks.get(chunk.index)
+					if (!block) {
+						throw new Error("Claude 5.6 content stop has no matching block")
+					}
+					blocks.delete(chunk.index)
+					switch (block.kind) {
+						case "thinking":
+							if (!block.signature) {
+								throw new Error("Claude 5.6 returned an incomplete reasoning block")
+							}
+							yield* emitPreservedBlock({ type: "thinking", thinking: block.text, signature: block.signature })
+							break
+						case "redacted_thinking":
+							yield* emitPreservedBlock({ type: "redacted_thinking", data: block.data })
+							break
+						case "text":
+							yield* emitPreservedBlock({ type: "text", text: block.text })
+							break
+						case "tool_use":
+							yield* emitPreservedBlock({ type: "tool_use", id: block.id, name: block.name, input: block.input ? JSON.parse(block.input) : block.initialInput ?? {} })
+							break
+					}
+					break
+				}
+			}
+		}
+		if (blocks.size) {
+			throw new Error("Claude 5.6 stream ended with incomplete content blocks")
 		}
 	}
 

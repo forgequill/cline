@@ -185,6 +185,30 @@ export const anthropicDefaultModelId: AnthropicModelId = "claude-sonnet-5"
 export const ANTHROPIC_MIN_THINKING_BUDGET = 1_024
 export const ANTHROPIC_MAX_THINKING_BUDGET = 6_000
 export const anthropicModels = {
+	"claude-sonnet-5-6": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoning: true,
+		inputPrice: 2,
+		outputPrice: 10,
+		cacheWritesPrice: 2.5,
+		cacheReadsPrice: 0.1,
+		description: "Claude Sonnet 5.6 — native 1M context, always-on adaptive thinking.",
+	},
+	"claude-opus-5-6": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoning: true,
+		inputPrice: 4,
+		outputPrice: 20,
+		cacheWritesPrice: 5,
+		cacheReadsPrice: 0.2,
+		description: "Claude Opus 5.6 — native 1M context, always-on adaptive thinking.",
+	},
 	"claude-sonnet-5": {
 		maxTokens: 128_000,
 		contextWindow: 200_000,
@@ -668,6 +692,32 @@ export const claudeCodeModels = {
 export type BedrockModelId = keyof typeof bedrockModels
 export const bedrockDefaultModelId: BedrockModelId = "anthropic.claude-sonnet-5"
 export const bedrockModels = {
+	"anthropic.claude-sonnet-5-6": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoning: true,
+		supportsGlobalEndpoint: true,
+		inputPrice: 2.4,
+		outputPrice: 12,
+		cacheWritesPrice: 3,
+		cacheReadsPrice: 0.12,
+		description: "Claude Sonnet 5.6 — native 1M context, always-on adaptive thinking. Bedrock estimates use GovCloud standard list rates.",
+	},
+	"anthropic.claude-opus-5-6": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoning: true,
+		supportsGlobalEndpoint: true,
+		inputPrice: 4.8,
+		outputPrice: 24,
+		cacheWritesPrice: 6,
+		cacheReadsPrice: 0.24,
+		description: "Claude Opus 5.6 — native 1M context, always-on adaptive thinking. Bedrock estimates use GovCloud standard list rates.",
+	},
 	"anthropic.claude-sonnet-5": {
 		maxTokens: 128_000,
 		contextWindow: 200_000,

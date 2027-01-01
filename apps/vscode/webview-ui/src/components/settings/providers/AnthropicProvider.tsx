@@ -1,6 +1,6 @@
 import { ANTHROPIC_FAST_MODE_SUFFIX, anthropicModels, CLAUDE_SONNET_1M_SUFFIX } from "@shared/api"
 import type { Mode } from "@shared/storage/types"
-import { isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
+import { isClaude56Model, isClaudeOpusAdaptiveThinkingModel, resolveClaudeOpusAdaptiveThinking } from "@shared/utils/reasoning-support"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { ApiKeyField } from "../common/ApiKeyField"
 import { BaseUrlField } from "../common/BaseUrlField"
@@ -49,8 +49,9 @@ export const AnthropicProvider = ({ showModelOptions, isPopup, currentMode }: An
 	// Get the normalized configuration
 	const { selectedModelId, selectedModelInfo } = normalizeApiConfiguration(apiConfiguration, currentMode)
 	const isAdaptiveThinkingModel = isClaudeOpusAdaptiveThinkingModel(selectedModelId)
+	const alwaysThinking = isClaude56Model(selectedModelId)
 	const adaptiveThinkingDefaultEffort =
-		resolveClaudeOpusAdaptiveThinking(modeFields.reasoningEffort, modeFields.thinkingBudgetTokens).effort ?? "none"
+		resolveClaudeOpusAdaptiveThinking(modeFields.reasoningEffort, modeFields.thinkingBudgetTokens, selectedModelId).effort ?? "none"
 
 	// Helper function for model switching
 	const handleModelChange = (modelId: string) => {
@@ -141,10 +142,10 @@ export const AnthropicProvider = ({ showModelOptions, isPopup, currentMode }: An
 
 					{isAdaptiveThinkingModel ? (
 						<ReasoningEffortSelector
-							allowedEfforts={["none", "low", "medium", "high", "xhigh"] as const}
+							allowedEfforts={alwaysThinking ? (["low", "medium", "high", "xhigh"] as const) : (["none", "low", "medium", "high", "xhigh"] as const)}
 							currentMode={currentMode}
 							defaultEffort={adaptiveThinkingDefaultEffort}
-							description="Use None to disable adaptive thinking. Higher effort increases response detail and token usage."
+							description={alwaysThinking ? "Adaptive thinking is required. Low reduces token usage; higher effort increases depth." : "Use None to disable adaptive thinking. Higher effort increases response detail and token usage."}
 							label="Adaptive Thinking"
 						/>
 					) : SUPPORTED_ANTHROPIC_THINKING_MODELS.includes(selectedModelId) ? (
