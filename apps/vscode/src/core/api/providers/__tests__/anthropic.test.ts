@@ -264,7 +264,7 @@ describe("AnthropicHandler", () => {
 				requestBody.thinking.should.deepEqual({ type: "adaptive" })
 				requestBody.output_config.should.deepEqual({ effort: "low" })
 				should.not.exist(standardCreate.firstCall.args[1])
-				handler.getModel().info.contextWindow.should.equal(1_000_000)
+				should(handler.getModel().info.contextWindow).equal(1_000_000)
 			})
 		}
 
