@@ -109,6 +109,8 @@ export interface ClineStorageMessage extends Anthropic.MessageParam {
 	 * MUST be removed before sending message to any LLM provider.
 	 */
 	modelInfo?: ClineMessageModelInfo;
+	/** Exact block order was captured from a Claude 5.6 response. Internal only. */
+	preservedThinking?: boolean;
 	/**
 	 * LLM operational and performance metrics for this message
 	 * Includes token counts, costs.

@@ -1,5 +1,7 @@
+import type { ClineAssistantContent } from "@/shared/messages/content"
+
 export type ApiStream = AsyncGenerator<ApiStreamChunk> & { id?: string }
-export type ApiStreamChunk = ApiStreamTextChunk | ApiStreamThinkingChunk | ApiStreamUsageChunk | ApiStreamToolCallsChunk
+export type ApiStreamChunk = ApiStreamTextChunk | ApiStreamThinkingChunk | ApiStreamUsageChunk | ApiStreamToolCallsChunk | ApiStreamPreservedBlockChunk
 
 export interface ApiStreamTextChunk {
 	type: "text"
@@ -95,4 +97,11 @@ export interface ApiStreamThinkingChunk {
 	 * The response ID associated with this chunk
 	 */
 	id?: string
+}
+
+/** An exact, completed provider block for conversation history only, not UI rendering. */
+export interface ApiStreamPreservedBlockChunk {
+	type: "preserved_assistant_block"
+	id?: string
+	block: ClineAssistantContent
 }

@@ -15,7 +15,7 @@ GovCloud supports geographic cross-region inference, not global. Verify actual a
 
 ## Release gate
 
-This is a BIM/configuration backport, **not a qualified runtime release**. The legacy Bedrock Converse provider drops thinking blocks during serialization and does not fully preserve signed reasoning across tool loops. 5.6 binds reasoning blocks to conversation prefixes. Before release, implement/test full signed and empty-block replay, tool-result continuation, changed prompts/tools, history truncation/condensation, and model switching. Never fabricate signatures or silently retry failed requests using other regions/models. Confirm Plan/Act persistence, cache usage accounting, long context and real GovCloud streaming with authorized account on synthetic prompts. Do not merge/publish/deploy while these gates are outstanding.
+The Claude 5.6-specific stream path now stores completed signed, empty, redacted, text and tool blocks in original wire order (before triggering a tool); Bedrock maps preserved reasoning back into Converse reasoningContent. Direct Anthropic replays the exact blocks. Legacy models remain on the existing path. Older or foreign-provider reasoning without trusted capture provenance is filtered; the documented thinking-binding-controls beta explicitly drops invalidated blocks after prefix edits. This is a runtime backport under CI validation, **not yet a qualified Worklab release**. Before release, verify the handling with authorized live GovCloud streaming, including changed prompts/tools, history truncation/condensation and model switching. Buffering complete blocks may delay UI text or thinking presentation until a content block finishes. Never fabricate signatures or silently retry failed requests using other regions/models. Confirm Plan/Act persistence, cache usage accounting, long context and real GovCloud streaming with authorized account on synthetic prompts. Do not merge/publish/deploy while these gates are outstanding.
 
 References:
 - https://platform.claude.com/docs/en/models/sonnet-5-6/overview
@@ -26,3 +26,5 @@ References:
 - https://assets.claude.com/b53f28c41b080e9544977cc2e67c482f1a137781.pdf (Dec 21, 2026 list prices)
 - https://platform.claude.com/docs/en/build-with-claude/preserved-thinking
 - Prior fork PRs #22, #25, #27, #31, #60 (version, models, routing, cache accounting).
+
+- https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-thinking-block-binding.html
